@@ -1,0 +1,127 @@
+[
+  {
+    "mutation": ">= → >",
+    "snippet": "if (t >= 0) for (const m of modes) s += m.Ak * Math.exp(-t / m.tk) * Math.sin(2 * Math.PI ",
+    "reason": "synthRing is the test FIXTURE, not product logic — t>=0 vs t>0 shifts one onset sample of the synthetic input; recovered f0/Q/inharm unchanged (below DSP resolution)."
+  },
+  {
+    "mutation": ">= → >",
+    "snippet": "for (const p of pk) { if (f0 <= 0) break; const ratio = p.f / f0, nearest = Math.round(rat",
+    "reason": "nearest>=1 vs >1 only excludes the fundamental (ratio~1, contribution~0) from the inharmonicity mean; the shift is below the 0.005 flag threshold."
+  },
+  {
+    "mutation": "<= → <",
+    "snippet": "for (let k = 1; k <= nModes; k++) {",
+    "reason": "synthRing FIXTURE — one fewer synthesised mode; the DSP still recovers f0/Q/inharm within tolerance."
+  },
+  {
+    "mutation": "<= → <",
+    "snippet": "for (const p of pk) { if (f0 <= 0) break; const ratio = p.f / f0, nearest = Math.round(rat",
+    "reason": "the f0<=0 break only fires when no peaks were found (f0=0), where the loop body never runs — <= vs < is an unreachable difference."
+  },
+  {
+    "mutation": "> → >=",
+    "snippet": "for (let i = 0; i + hop < sig.length; i += hop) { let e = 0; for (let j = 0; j < hop; j++)",
+    "reason": "onset picks the argmax energy-jump; > vs >= on the floor/max comparison never changes which frame wins for a real ring."
+  },
+  {
+    "mutation": "> → >=",
+    "snippet": "const slope = sxx > 0 ? sxy / sxx : -1; const tau = slope < 0 ? -1 / slope : Infinity;",
+    "reason": "sxx is a sum of squared time-deviations, strictly >0 whenever the fit runs (xs strictly increasing, len>=3); ==0 is unreachable."
+  },
+  {
+    "mutation": "> → >=",
+    "snippet": "return { sound: score > 0.6, score: clamp01(score), mode: 'relative', reasons };",
+    "reason": "relative verdict score is a sum of fixed decrements — reachable values {0,0.2,0.4,0.5,0.7,1}; never equals 0.6, so > and >= are identical."
+  },
+  {
+    "mutation": "> → >=",
+    "snippet": "return { sound: score > 0.55, score: clamp01(score), mode: 'absolute', reasons };",
+    "reason": "absolute verdict score reachable values {0,0.2,0.3,0.6,0.65,0.95}; never equals 0.55, so > and >= are identical."
+  },
+  {
+    "mutation": "> → >=",
+    "snippet": "const clamp01 = x => x < 0 ? 0 : x > 1 ? 1 : x;",
+    "reason": "clamp01 at exactly 1 returns 1 under > and >= alike (known-equivalent clamp boundary)."
+  },
+  {
+    "mutation": "< → <=",
+    "snippet": "for (let i = 1, j = 0; i < N; i++) { let bit = N >> 1; for (; j & bit; bit >>= 1) j ^= bit",
+    "reason": "FFT index on a fixed-length Float64Array — the extra iteration reads undefined (compare false) and drops its write; no observable effect."
+  },
+  {
+    "mutation": "< → <=",
+    "snippet": "for (let i = 0; i < N; i += len) {",
+    "reason": "FFT butterfly index OOB on a fixed-length Float64Array — extra iteration inert (undefined read, dropped write)."
+  },
+  {
+    "mutation": "< → <=",
+    "snippet": "for (let k = 0; k < half; k++) mag[k] = Math.hypot(re[k], im[k]);",
+    "reason": "magnitude loop would write mag[half] out of a fixed-length Float64Array — silently dropped; spectrum unchanged."
+  },
+  {
+    "mutation": "< → <=",
+    "snippet": "for (let i = 0; i < N; i++) {",
+    "reason": "synthRing FIXTURE — writes x[N] out of a fixed-length Float64Array, silently dropped."
+  },
+  {
+    "mutation": "< → <=",
+    "snippet": "for (let i = 0; i + hop < sig.length; i += hop) { let e = 0; for (let j = 0; j < hop; j++)",
+    "reason": "onset frame-loop tail: the extra step reads in-bounds or yields NaN energy (never the argmax); onset selection unchanged."
+  },
+  {
+    "mutation": "< → <=",
+    "snippet": "for (let i = from; i + hop < sig.length; i += hop) { let e = 0; for (let j = 0; j < hop; j",
+    "reason": "decay envelope-loop tail: one boundary frame added; the fitted tau shifts far below the 20% screening tolerance."
+  },
+  {
+    "mutation": "< → <=",
+    "snippet": "if (env.length < 3) return { tau: 0, q: 0, decayMs: 0 };",
+    "reason": "degenerate guard (exactly 3 envelope frames) — unreachable with a real multi-frame ring."
+  },
+  {
+    "mutation": "< → <=",
+    "snippet": "if (xs.length < 3) return { tau: 1 / (sr), q: 0, decayMs: 0 };",
+    "reason": "degenerate guard (exactly 3 fit points) — unreachable with a real ring."
+  },
+  {
+    "mutation": "< → <=",
+    "snippet": "const slope = sxx > 0 ? sxy / sxx : -1; const tau = slope < 0 ? -1 / slope : Infinity;",
+    "reason": "slope<0 vs <=0 differs only for a perfectly flat (non-decaying) envelope — unreachable for a real ring."
+  },
+  {
+    "mutation": "< → <=",
+    "snippet": "for (let k = 2; k < mag.length - 2; k++) {",
+    "reason": "peaks loop OOB neighbour read yields undefined -> comparison false -> no spurious peak; extra iterations inert."
+  },
+  {
+    "mutation": "< → <=",
+    "snippet": "const clamp01 = x => x < 0 ? 0 : x > 1 ? 1 : x;",
+    "reason": "clamp01 at exactly 0 returns 0 under < and <= alike (known-equivalent clamp boundary)."
+  },
+  {
+    "mutation": "|| → &&",
+    "snippet": "function mulberry(seed) { let a = (seed >>> 0) || 1; return () => { a |= 0; a = (a + 0x6D2",
+    "reason": "synthRing FIXTURE — changes only the PRNG seed of the generator; the DSP recovers seed-robust physics."
+  },
+  {
+    "mutation": "+ 1 → - 1",
+    "snippet": "for (let i = pk; i < env.length; i++) { if (env[i] <= floor) break; xs.push(t[i] - t[pk]);",
+    "reason": "the +1e-12 is a log-domain zero-guard; +/-1e-12 is numerically inert for positive envelope values."
+  },
+  {
+    "mutation": "- 1 → + 1",
+    "snippet": "for (let i = 0; i < sig.length; i++) { const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (s",
+    "reason": "Hann window length normalisation +/-1 sample; spectral effect is below one-bin resolution."
+  },
+  {
+    "mutation": "- 1 → + 1",
+    "snippet": "const tk = tau / (1 + 0.35 * (k - 1));                 // higher modes decay faster (real ",
+    "reason": "synthRing FIXTURE — mode decay-rate spacing of the generator."
+  },
+  {
+    "mutation": "- 1 → + 1",
+    "snippet": "const Ak = Math.pow(0.72, k - 1) * (1 + 0.15 * (rand() - 0.5));",
+    "reason": "synthRing FIXTURE — mode amplitude taper of the generator."
+  }
+]

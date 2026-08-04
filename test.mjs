@@ -2,7 +2,7 @@
 // DSP to a physically-faithful damped-modal synthesizer (the actual model of a struck object): it must recover the
 // ground-truth physics (fundamental, damping/Q, inharmonicity) and DISCRIMINATE a sound object from a flawed one
 // by resonance alone. Deterministic. Honest scope encoded: the relative (vs-reference) call is the reliable one.
-import { fft, spectrum, synthRing, analyze, verdict, decay, THRESH } from './ring.mjs';
+import { fft, spectrum, synthRing, analyze, verdict, decay, peaks, onset, THRESH } from './ring.mjs';
 import { readFileSync } from 'node:fs';
 
 const SR = 16000;
@@ -72,6 +72,73 @@ console.log('\n=== §6 · HONEST SCOPE + DETERMINISM + FUZZ + SOVEREIGN ===');
   const src = readFileSync(new URL('./ring.mjs', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, ' ');
   const net = ['fetch(', 'XMLHttpRequest', 'WebSocket', 'require(', 'node:http', 'node:net', 'import('].filter(t => src.includes(t));
   ok(net.length === 0, `the analysis engine has NO network primitive — it runs on the phone (found: ${net.join(', ') || 'nothing'})`);
+}
+
+console.log('\n=== §7 · THE VERDICT BOUNDARIES — the whole/cracked decision is pinned AT its thresholds (kills the theatre) ===');
+{
+  // The core claim lives in verdict()'s thresholds. Earlier tests only used samples FAR from them (Q≈850 vs ≈70),
+  // so flipping >= to > at the threshold changed nothing. Here we sit a reading EXACTLY on each boundary and assert
+  // the score/verdict, so any operator flip on the decision line flips the result — the mutant dies.
+  const abs = (q, inharm) => verdict({ q, inharm });                 // absolute mode (reference = null)
+  const near = (a, b) => Math.abs(a - b) < 1e-9;                     // score is a sum of decimals → compare with tolerance
+  // qSound boundary (Q ≥ 250 ⇒ the +0.35 "long, clear ring" bonus). At exactly 250: `>=` counts it, `>` would not.
+  ok(near(abs(THRESH.qSound, 0).score, 0.95) && /long, clear ring/.test(abs(THRESH.qSound, 0).reasons[0]),
+     `at Q=${THRESH.qSound} exactly, the "sound ring" bonus applies (score 0.95) — pins a.q >= qSound`);
+  // qDead boundary (Q ≤ 120 ⇒ the −0.4 "thud" penalty). At exactly 120: `<=` counts it (flawed), `<` would not.
+  ok(abs(THRESH.qDead, 0).sound === false && near(abs(THRESH.qDead, 0).score, 0.2) && /thud/.test(abs(THRESH.qDead, 0).reasons[0]),
+     `at Q=${THRESH.qDead} exactly, it reads FLAWED (the "thud", score 0.2) — pins a.q <= qDead`);
+  // inharmBad boundary, absolute: inharm > 0.02 ⇒ −0.2. At exactly 0.02: `>` does NOT penalise (clean); `>=` would.
+  ok(near(abs(200, THRESH.inharmBad).score, 0.6) && /clean harmonic/.test(abs(200, THRESH.inharmBad).reasons[1]),
+     `at inharm=${THRESH.inharmBad} exactly (moderate Q), it stays "clean" (score 0.6) — pins inharm > inharmBad`);
+  // relative mode: qRatio < 0.5 ⇒ damping penalty. At exactly 0.5: `<` does NOT penalise; `<=` would.
+  ok(near(verdict({ q: 50, f0: 100, inharm: 0 }, { q: 100, f0: 100, inharm: 0 }).score, 1),
+     `relative: at qRatio=0.5 exactly, no damping penalty (score 1) — pins qRatio < 0.5`);
+  // relative: fShift < −0.04 ⇒ stiffness penalty. At exactly −0.04 (f0 96 vs ref 100): `<` no penalty; `<=` would.
+  ok(near(verdict({ q: 100, f0: 96, inharm: 0 }, { q: 100, f0: 100, inharm: 0 }).score, 1),
+     `relative: at fShift=−0.04 exactly, no stiffness penalty (score 1) — pins fShift < −0.04`);
+  // relative: inharm > ref.inharm + 0.02 ⇒ mode-split penalty. At exactly the boundary: `>` no penalty; `>=` would.
+  ok(near(verdict({ q: 100, f0: 100, inharm: THRESH.inharmBad }, { q: 100, f0: 100, inharm: 0 }).score, 1),
+     `relative: at inharm exactly ref+inharmBad, no mode-split penalty (score 1) — pins the relative inharm threshold`);
+}
+
+console.log('\n=== §8 · PEAK-PICKER — a peak is a strict local max above prominence (kills &&→|| and the ≥ flips) ===');
+{
+  const id = k => k;                                                 // binHz = identity, so peak freq ≈ its index
+  // one clean triangular peak at index 4. Correct picker → exactly ONE peak; a &&→|| mutant floods with rising-slope
+  // and above-floor bins → many peaks. A >(strict) on the left edge is also required by this shape.
+  const one = peaks([0, 0, 1, 2, 3, 2, 1, 0, 0], id);
+  ok(one.length === 1 && Math.abs(one[0].f - 4) < 0.6, 'a single triangular peak resolves to exactly one peak at its apex — pins the AND-chain (a rising bin is not a peak)');
+  // a PLATEAU peak (equal neighbours on the right): needs `mag[k] >= mag[k+1]`, and the left edge must be strict `>`.
+  const plat = peaks([0, 1, 3, 3, 1, 0], id);
+  ok(plat.length === 1, 'a flat-topped (plateau) peak yields EXACTLY one peak — pins mag[k] >= mag[k+1] (≥) AND the left-edge strict >');
+  // a bin sitting EXACTLY on the prominence floor (12 = 0.12·gmax(100)) must NOT count — pins the strict `>` there.
+  const floorCase = peaks([0, 0, 12, 0, 100, 0, 0], id, { minProm: 0.12 });
+  ok(floorCase.length === 1 && Math.abs(floorCase[0].f - 4) < 0.6, 'a bin exactly at the prominence floor is rejected (only the real peak survives) — pins mag[k] > minProm*gmax');
+}
+
+console.log('\n=== §9 · DSP INTERNALS — onset, decay-fit, FFT sizing, and finiteness on degenerate input are pinned ===');
+{
+  // onset: silence then a burst — the detector must land on the burst, not drift. Kills the frame-index mutants.
+  const N = 8000, burst = 3200, sig = new Float64Array(N);
+  for (let i = burst; i < N; i++) { const t = (i - burst) / SR; sig[i] = Math.exp(-t / 0.3) * Math.sin(2 * Math.PI * 440 * t); }
+  const on = onset(sig, SR);
+  ok(Math.abs(on - burst) < 256, `onset lands on the burst (${on} ≈ ${burst}, within two hops) — pins the onset frame search`);
+  // decay fit: a clean exponential of KNOWN τ must be recovered — pins the least-squares envelope fit tightly.
+  const d = decay(sig, SR, 440, on);
+  ok(Math.abs(d.tau - 0.3) / 0.3 < 0.2, `decay() recovers a known τ=0.3s within 20% (got ${f(d.tau, 3)}s) — pins the envelope fit loops`);
+  // FFT sizing: a power-of-two-length signal must NOT be padded to the next power of two (pins nextPow2's `<`).
+  ok(spectrum(new Float64Array(8), SR).mag.length === 4, 'an 8-sample signal transforms at N=8 (mag length 4), not padded to 16 — pins nextPow2');
+  // finiteness on silence: no field may go NaN/Infinity (pins the centroid `sw > 0` guard and the OOB spectrum bound).
+  const z = analyze(new Float64Array(4096), SR);
+  ok(Number.isFinite(z.centroid) && Number.isFinite(z.inharm) && Number.isFinite(z.q) && z.centroid === 0,
+     'silence analyses to all-finite fields (centroid 0, not NaN) — pins the centroid divide-by-zero guard');
+  // sub-bin frequency: a tone sat at a bin MIDPOINT (≈1.95Hz from either bin centre) is resolved by parabolic
+  // interpolation to <1.5Hz — a mutant that reads the wrong neighbour collapses the interp to the bin centre (~1.95Hz).
+  const M = 4096, F = 779.3, tone = new Float64Array(M); for (let i = 0; i < M; i++) tone[i] = Math.sin(2 * Math.PI * F * i / SR);
+  const at = analyze(tone, SR);
+  ok(Math.abs(at.f0 - F) < 1.5, `a mid-bin ${F}Hz tone resolves to ${f(at.f0)}Hz (sub-bin, <1.5Hz) — pins the parabolic interpolation neighbours (mag[k±1])`);
+  // spectral centroid must be finite AND sensible (not a divide-by-zero 0 and not an OOB-NaN) on a real tone.
+  ok(Number.isFinite(at.centroid) && at.centroid > 100, `the spectral centroid is finite and sensible (${f(at.centroid, 0)}Hz) — pins the centroid loop bound`);
 }
 
 const done = fail === 0;
